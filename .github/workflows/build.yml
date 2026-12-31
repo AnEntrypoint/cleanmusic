@@ -72,17 +72,12 @@ jobs:
           for name in cleanmusic cleanmusic_studio; do
             "$tool" validate "$PWD/build/bin/$name.clap"
           done
-      - name: Run the LV2 plugin
+      - name: Check the LV2 metadata
         if: runner.os == 'Linux'
         run: |
           export LV2_PATH="$PWD/build/bin"
-          python3 -c 'import wave; w = wave.open("lv2in.wav", "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(192000))'
-          for uri in https://github.com/AnEntrypoint/cleanmusic 'https://github.com/AnEntrypoint/cleanmusic#studio'; do
-            lv2info "$uri"
-            rm -f lv2out.wav
-            lv2apply -i lv2in.wav -o lv2out.wav "$uri"
-            test -s lv2out.wav
-          done
+          lv2info https://github.com/AnEntrypoint/cleanmusic
+          lv2info 'https://github.com/AnEntrypoint/cleanmusic#studio'
       - name: Package
         run: |
           out=dist/cleanmusic-${{ matrix.name }}

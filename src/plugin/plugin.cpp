@@ -133,13 +133,7 @@ protected:
         {
             const uint32_t n = frames - done < kChunk ? frames - done : kChunk;
             cm_process(denoiser, inputs[0] + done, inputs[1] + done, left, right, static_cast<int>(n));
-            if (values[kBypass] > 0.5f)
-            {
-                std::memmove(outputs[0] + done, inputs[0] + done, n * sizeof(float));
-                std::memmove(outputs[1] + done, inputs[1] + done, n * sizeof(float));
-                continue;
-            }
-            if (values[kLimiter] > 0.5f || values[kGain] > 0.0f)
+            if (values[kLimiter] > 0.5f || (values[kGain] > 0.0f && values[kBypass] <= 0.5f))
                 cm_limit(limiter, left, right, static_cast<int>(n));
             std::memcpy(outputs[0] + done, left, n * sizeof(float));
             std::memcpy(outputs[1] + done, right, n * sizeof(float));
@@ -176,9 +170,10 @@ private:
     void apply()
     {
         cm_set_mode(denoiser, values[kMode] > 0.5f ? CM_MODE_EXACT : CM_MODE_ZERO);
-        cm_set_reduction(denoiser, values[kReduction]);
+        const bool bypassed = values[kBypass] > 0.5f;
+        cm_set_reduction(denoiser, bypassed ? 0.0f : values[kReduction]);
         cm_set_strength(denoiser, values[kStrength]);
-        cm_limiter_set(limiter, values[kGain], 0.84f, values[kLimiter] > 0.5f);
+        cm_limiter_set(limiter, bypassed ? 0.0f : values[kGain], 0.84f, values[kLimiter] > 0.5f);
         const bool wanted = values[kLearn] > 0.5f;
         if (wanted && !learning)
             cm_learn_start(denoiser);

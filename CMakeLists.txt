@@ -32,6 +32,7 @@ add_test(NAME core COMMAND cm-test)
 FetchContent_Declare(miniaudio
   GIT_REPOSITORY https://github.com/mackron/miniaudio.git
   GIT_TAG 0.11.22
+  GIT_SHALLOW TRUE
   SOURCE_SUBDIR not-a-cmake-project)
 FetchContent_MakeAvailable(miniaudio)
 
@@ -62,11 +63,12 @@ if(CLEANMUSIC_APP)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-  FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4)
+  FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(glfw)
   FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG v1.91.9
+    GIT_SHALLOW TRUE
     SOURCE_SUBDIR not-a-cmake-project)
   FetchContent_MakeAvailable(imgui)
   find_package(OpenGL REQUIRED)

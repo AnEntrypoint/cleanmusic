@@ -72,12 +72,14 @@ jobs:
           for name in cleanmusic cleanmusic_studio; do
             "$tool" validate "$PWD/build/bin/$name.clap"
           done
-      - name: Check the LV2 metadata
+      - name: Run the LV2 plugins
         if: runner.os == 'Linux'
         run: |
           export LV2_PATH="$PWD/build/bin"
           lv2info https://github.com/AnEntrypoint/cleanmusic
           lv2info 'https://github.com/AnEntrypoint/cleanmusic#studio'
+          python3 test/lv2_host.py build/bin/cleanmusic.lv2 https://github.com/AnEntrypoint/cleanmusic
+          python3 test/lv2_host.py build/bin/cleanmusic_studio.lv2 'https://github.com/AnEntrypoint/cleanmusic#studio'
       - name: Package
         run: |
           out=dist/cleanmusic-${{ matrix.name }}

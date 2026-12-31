@@ -46,7 +46,8 @@ endif()
 if(CLEANMUSIC_PLUGINS)
   FetchContent_Declare(dpf
     GIT_REPOSITORY https://github.com/DISTRHO/DPF.git
-    GIT_TAG b2db699be0a10fb06690313ac5e097bfb4fe5d66)
+    GIT_TAG b2db699be0a10fb06690313ac5e097bfb4fe5d66
+    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-dpf.cmake)
   FetchContent_MakeAvailable(dpf)
   foreach(variant cleanmusic cleanmusic_studio)
     dpf_add_plugin(${variant} TARGETS lv2 vst3 clap FILES_DSP src/plugin/plugin.cpp)

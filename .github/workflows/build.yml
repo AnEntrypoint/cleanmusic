@@ -48,7 +48,7 @@ jobs:
       - name: Validate VST3
         run: |
           curl -sSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
-          unzip -q pluginval.zip -d pluginval
+          if [ "$RUNNER_OS" = Windows ]; then 7z x pluginval.zip -opluginval >/dev/null; else unzip -q pluginval.zip -d pluginval; fi
           tool=$(find pluginval -type f \( -name pluginval -o -name pluginval.exe \) | head -1)
           chmod +x "$tool"
           run=()
@@ -100,9 +100,9 @@ jobs:
           git clone --depth 1 --branch v0.6.1 https://github.com/ExistentialAudio/BlackHole.git
           cd BlackHole
           id=io.github.anentrypoint.CleanMusicDriver
-          xcodebuild -project BlackHole.xcodeproj -configuration Release -derivedDataPath out CODE_SIGN_IDENTITY=- ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 PRODUCT_BUNDLE_IDENTIFIER=$id GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2 kPlugIn_BundleID=\"'$id'\" kDriver_Name=\"CleanMusic\"'
+          xcodebuild -project BlackHole.xcodeproj -target BlackHole -configuration Release SYMROOT="$PWD/out" CODE_SIGN_IDENTITY=- ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 PRODUCT_BUNDLE_IDENTIFIER=$id GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2 kPlugIn_BundleID=\"'$id'\" kDriver_Name=\"CleanMusic\"'
           mkdir -p ../dist/cleanmusic-macos-driver
-          cp -R out/Build/Products/Release/BlackHole.driver ../dist/cleanmusic-macos-driver/CleanMusic.driver
+          cp -R out/Release/BlackHole.driver ../dist/cleanmusic-macos-driver/CleanMusic.driver
           cp LICENSE ../dist/cleanmusic-macos-driver/LICENSE-GPL-3.0
           printf 'Built unmodified from https://github.com/ExistentialAudio/BlackHole tag v0.6.1 (GPL-3.0) with the device renamed to CleanMusic.\n' > ../dist/cleanmusic-macos-driver/SOURCE.txt
           codesign --force --deep --sign - ../dist/cleanmusic-macos-driver/CleanMusic.driver

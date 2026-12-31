@@ -243,9 +243,12 @@ static int findVirtual(const std::vector<ma_device_info>& list)
 static int findDefault(const std::vector<ma_device_info>& list)
 {
     for (size_t i = 0; i < list.size(); ++i)
-        if (list[i].isDefault)
+        if (list[i].isDefault && !std::strstr(list[i].name, "CleanMusic"))
             return static_cast<int>(i);
-    return list.empty() ? -1 : 0;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (!std::strstr(list[i].name, "CleanMusic"))
+            return static_cast<int>(i);
+    return -1;
 }
 
 static bool combo(const char* label, const std::vector<ma_device_info>& list, int& index)

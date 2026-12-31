@@ -6,6 +6,6 @@
 - Audio-thread code must not allocate. The profile median is solved a few bins per hop for that reason.
 - No driver for a Windows virtual device ships here: Windows loads only signed audio drivers.
 - The macOS device is BlackHole (GPL-3.0) built in CI under another name. It stays a separate download.
-- `cmake/patch-dpf.cmake` fixes DPF's CLAP wrapper, which otherwise reports a non-zero starting latency as a change outside `activate`. Drop it once DPF does this itself.
+- `cmake/patch-dpf.cmake` fixes DPF's CLAP wrapper, which otherwise starts from a latency of 0 and so reports a fixed non-zero latency as a change outside `activate`. Drop it once DPF does this itself.
 - Plugin latency is fixed per plugin, because DPF cannot change it legally while a host is running.
 - Never commit recordings or noise profiles taken from anyone's recordings.

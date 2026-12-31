@@ -1,3 +1,6 @@
+#ifdef _WIN32
+#define NOMINMAX
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>

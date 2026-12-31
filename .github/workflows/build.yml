@@ -15,7 +15,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, name: linux-x86_64, pluginval: pluginval_Linux.zip }
           - { os: windows-latest, name: windows-x86_64, pluginval: pluginval_Windows.zip }
-          - { os: macos-14, name: macos-universal, pluginval: pluginval_macOS.zip }
+          - { os: macos-15, name: macos-universal, pluginval: pluginval_macOS.zip }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -93,7 +93,7 @@ jobs:
           path: app.ppm
 
   mac-driver:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Build the CleanMusic virtual device from BlackHole
         run: |

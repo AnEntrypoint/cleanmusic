@@ -95,6 +95,7 @@ jobs:
   mac-driver:
     runs-on: macos-15
     steps:
+      - uses: actions/checkout@v4
       - name: Build the CleanMusic virtual device from BlackHole
         run: |
           git clone --depth 1 --branch v0.6.1 https://github.com/ExistentialAudio/BlackHole.git

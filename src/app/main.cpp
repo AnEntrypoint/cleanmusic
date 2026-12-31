@@ -23,8 +23,9 @@
 
 #include "cm.h"
 
-#ifdef __linux__
 #include <csignal>
+
+#ifdef __linux__
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>

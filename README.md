@@ -27,6 +27,8 @@ The optional limiter adds about 1 ms. Your audio device buffers add their own de
 
 The builds are not signed with a paid developer certificate, so Windows SmartScreen and macOS Gatekeeper will warn.
 
+Without a window: `cleanmusic-app --headless --virtual-mic --learn 3` creates the Linux virtual microphone, learns from the first 3 seconds and runs until Ctrl+C.
+
 ## Using it
 
 1. Choose your input and output, then Start.

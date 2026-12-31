@@ -23,6 +23,13 @@
 
 #include "cm.h"
 
+#ifdef __linux__
+#include <csignal>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 #ifdef _WIN32
 #include <direct.h>
 #define MAKE_DIR(p) _mkdir(p)
@@ -159,17 +166,45 @@ static std::string shell(const char* command)
 
 struct VirtualMic
 {
+    pid_t loopback = 0;
     std::string sink, source;
+
+    bool active() const { return loopback > 0 || !sink.empty(); }
+
     bool create()
     {
+        const pid_t parent = getpid();
+        loopback = fork();
+        if (loopback == 0)
+        {
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (getppid() != parent)
+                _exit(1);
+            execlp("pw-loopback", "pw-loopback",
+                   "--capture-props=media.class=Audio/Sink node.name=cleanmusic_sink node.description=CleanMusicSink",
+                   "--playback-props=media.class=Audio/Source node.name=cleanmusic_mic node.description=CleanMusicMic",
+                   static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        usleep(400000);
+        if (loopback > 0 && waitpid(loopback, nullptr, WNOHANG) == 0)
+            return true;
+        loopback = 0;
         sink = shell("pactl load-module module-null-sink sink_name=cleanmusic_sink sink_properties=device.description=CleanMusicSink");
         if (sink.empty())
             return false;
         source = shell("pactl load-module module-remap-source source_name=cleanmusic_mic master=cleanmusic_sink.monitor source_properties=device.description=CleanMusicMic");
         return !source.empty();
     }
+
     void destroy()
     {
+        if (loopback > 0)
+        {
+            kill(loopback, SIGTERM);
+            waitpid(loopback, nullptr, 0);
+            loopback = 0;
+        }
         for (std::string* id : {&source, &sink})
         {
             if (!id->empty())
@@ -242,6 +277,104 @@ static void meter(const char* label, float peak)
     ImGui::TextUnformatted(label);
 }
 
+static int findNamed(const std::vector<ma_device_info>& list, const char* part)
+{
+    for (size_t i = 0; i < list.size(); ++i)
+        if (std::strstr(list[i].name, part))
+            return static_cast<int>(i);
+    return -1;
+}
+
+static std::atomic<bool> interrupted{false};
+
+static void onInterrupt(int) { interrupted = true; }
+
+struct Options
+{
+    bool headless = false, studio = false, virtualMic = false;
+    const char* input = nullptr;
+    const char* output = nullptr;
+    double learnSeconds = 0.0, seconds = 0.0;
+};
+
+static int headless(const Options& options, Engine& engine)
+{
+    std::signal(SIGINT, onInterrupt);
+    std::signal(SIGTERM, onInterrupt);
+#ifdef __linux__
+    VirtualMic mic;
+    if (options.virtualMic && !mic.create())
+    {
+        std::fprintf(stderr, "could not create the virtual microphone\n");
+        return 1;
+    }
+    ma_sleep(600);
+#endif
+    ma_context context;
+    if (ma_context_init(nullptr, 0, nullptr, &context) != MA_SUCCESS)
+        return 1;
+    Devices devices;
+    devices.refresh(&context);
+    const int in = options.input ? findNamed(devices.capture, options.input) : findDefault(devices.capture);
+    const int out = options.output ? findNamed(devices.playback, options.output) : findVirtual(devices.playback);
+    int result = 1;
+    ma_device device;
+    ma_device_config config = ma_device_config_init(ma_device_type_duplex);
+    if (in < 0 || out < 0)
+    {
+        std::fprintf(stderr, "device not found. inputs:\n");
+        for (const auto& d : devices.capture)
+            std::fprintf(stderr, "  %s\n", d.name);
+        std::fprintf(stderr, "outputs:\n");
+        for (const auto& d : devices.playback)
+            std::fprintf(stderr, "  %s\n", d.name);
+    }
+    else
+    {
+        config.capture.pDeviceID = &devices.capture[in].id;
+        config.capture.format = ma_format_f32;
+        config.capture.channels = 2;
+        config.playback.pDeviceID = &devices.playback[out].id;
+        config.playback.format = ma_format_f32;
+        config.playback.channels = 2;
+        config.sampleRate = 48000;
+        config.periodSizeInFrames = 128;
+        config.performanceProfile = ma_performance_profile_low_latency;
+        config.dataCallback = callback;
+        config.pUserData = &engine;
+        engine.studio = options.studio;
+        if (ma_device_init(&context, &config, &device) == MA_SUCCESS && ma_device_start(&device) == MA_SUCCESS)
+        {
+            std::printf("running: %s -> %s\n", devices.capture[in].name, devices.playback[out].name);
+            std::fflush(stdout);
+            double elapsed = 0.0;
+            engine.learn = options.learnSeconds > 0.0;
+            while (!interrupted && (options.seconds <= 0.0 || elapsed < options.seconds))
+            {
+                ma_sleep(100);
+                elapsed += 0.1;
+                if (engine.learn && elapsed >= options.learnSeconds)
+                    engine.learn = false;
+                if (engine.profileReady.exchange(false))
+                {
+                    saveProfile(engine.shared);
+                    std::printf("noise profile saved\n");
+                    std::fflush(stdout);
+                }
+            }
+            ma_device_uninit(&device);
+            result = 0;
+        }
+        else
+            std::fprintf(stderr, "could not open the devices\n");
+    }
+    ma_context_uninit(&context);
+#ifdef __linux__
+    mic.destroy();
+#endif
+    return result;
+}
+
 static void writeScreenshot(const char* path, int width, int height)
 {
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
@@ -260,18 +393,37 @@ int main(int argc, char** argv)
 {
     bool smoke = false;
     const char* screenshot = nullptr;
+    Options options;
     for (int i = 1; i < argc; ++i)
     {
+        const bool more = i + 1 < argc;
         if (!std::strcmp(argv[i], "--smoke"))
             smoke = true;
-        if (!std::strcmp(argv[i], "--screenshot") && i + 1 < argc)
+        else if (!std::strcmp(argv[i], "--screenshot") && more)
             screenshot = argv[++i];
+        else if (!std::strcmp(argv[i], "--headless"))
+            options.headless = true;
+        else if (!std::strcmp(argv[i], "--studio"))
+            options.studio = true;
+        else if (!std::strcmp(argv[i], "--virtual-mic"))
+            options.virtualMic = true;
+        else if (!std::strcmp(argv[i], "--input") && more)
+            options.input = argv[++i];
+        else if (!std::strcmp(argv[i], "--output") && more)
+            options.output = argv[++i];
+        else if (!std::strcmp(argv[i], "--learn") && more)
+            options.learnSeconds = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--seconds") && more)
+            options.seconds = std::atof(argv[++i]);
     }
 
     static Engine engine;
     cm_init(&engine.denoiser, 48000.0f, CM_MODE_ZERO);
     cm_limiter_init(&engine.limiter, 48000.0f, 48);
     bool haveProfile = loadProfile(&engine.denoiser);
+
+    if (options.headless)
+        return headless(options, engine);
 
     ma_context context;
     ma_backend nullBackend = ma_backend_null;
@@ -408,19 +560,19 @@ int main(int argc, char** argv)
         }
 #ifdef __linux__
         ImGui::SameLine();
-        if (mic.sink.empty() && ImGui::Button("Create virtual mic"))
+        if (!mic.active() && ImGui::Button("Create virtual mic"))
         {
             stop();
             if (mic.create())
             {
-                ma_sleep(300);
+                ma_sleep(600);
                 devices.refresh(&context);
                 captureIndex = findDefault(devices.capture);
                 playbackIndex = findVirtual(devices.playback);
                 status = "Pick CleanMusicMic as the microphone in your other app, then Start";
             }
             else
-                status = "pactl failed, is PipeWire or PulseAudio running?";
+                status = "Could not create it, is PipeWire or PulseAudio running?";
         }
 #else
         ImGui::TextWrapped("For a virtual mic send the output to %s, then pick it as the microphone in your other app.",

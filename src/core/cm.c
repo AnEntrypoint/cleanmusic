@@ -6,10 +6,9 @@
 #define V_LOW 1e-6f
 #define V_HIGH 50.0f
 #define TAIL_FALL 128
-#define ZERO_SPAN CM_N
-#define ZERO_ALPHA 0.98
+#define ZERO_ALPHA 0.92
 #define GUARD_SPAN 512
-#define GUARD 0.0f
+#define GUARD 4.0f
 
 static double exp_integral(double x)
 {
@@ -117,8 +116,8 @@ void cm_init(cm_denoiser *d, float sample_rate, cm_mode mode)
     double exact_energy = 0.0, zero_energy = 0.0;
     for (int i = 0; i < CM_N; i++) {
         d->window_exact[i] = (float)sqrt(0.5 - 0.5 * cos(2.0 * PI * i / CM_N));
-        int at = i - (CM_N - ZERO_SPAN), rise = ZERO_SPAN - TAIL_FALL;
-        double w = at < 0 ? 0.0 : at < rise ? sin(0.5 * PI * at / rise) : cos(0.5 * PI * (at - rise) / TAIL_FALL);
+        int rise = CM_N - TAIL_FALL;
+        double w = i < rise ? sin(0.5 * PI * i / rise) : cos(0.5 * PI * (i - rise) / TAIL_FALL);
         d->window_zero[i] = (float)w;
         exact_energy += (double)d->window_exact[i] * d->window_exact[i];
         zero_energy += w * w;
@@ -217,28 +216,30 @@ static void frame_exact(cm_denoiser *d)
     }
 }
 
+static void guard_transients(cm_denoiser *d)
+{
+    const float *l = d->ring[0] + d->write, *r = d->ring[1] + d->write;
+    float energy = 0.0f;
+    for (int i = 0; i < CM_N; i++) {
+        int at = i - (CM_N - GUARD_SPAN);
+        float w = at < 0 ? 0.0f : sinf((float)PI * (at + 0.5f) / GUARD_SPAN);
+        d->re[i] = l[i] * w;
+        d->im[i] = r[i] * w;
+        energy += w * w;
+    }
+    fft(d, d->re, d->im);
+    float scale = energy / (CM_N / 2);
+    for (int k = 0; k < CM_BINS; k++) {
+        float post = joint_power(d, k) / (d->noise[k] * scale * d->strength + 1e-12f);
+        d->gain[k] = fmaxf(d->gain[k], 1.0f - GUARD / (post + 1e-12f));
+    }
+}
+
 static void frame_zero(cm_denoiser *d)
 {
     spectrum(d, d->window_zero);
     gains(d, d->zero_scale, d->alpha_zero);
-    if (GUARD > 0.0f) {
-        const float *l = d->ring[0] + d->write, *r = d->ring[1] + d->write;
-        float energy = 0.0f;
-        for (int i = 0; i < CM_N; i++) {
-            int at = i - (CM_N - GUARD_SPAN);
-            float w = at < 0 ? 0.0f : sinf((float)PI * (at + 0.5f) / GUARD_SPAN);
-            d->re[i] = l[i] * w;
-            d->im[i] = r[i] * w;
-            energy += w * w;
-        }
-        fft(d, d->re, d->im);
-        float scale = energy / (CM_N / 2);
-        for (int k = 0; k < CM_BINS; k++) {
-            float post = joint_power(d, k) / (d->noise[k] * scale * d->strength + 1e-12f);
-            float g = 1.0f - GUARD / (post + 1e-12f);
-            d->gain[k] = fmaxf(d->gain[k], fminf(g, 1.0f));
-        }
-    }
+    guard_transients(d);
     for (int i = 0; i < CM_N; i++) {
         d->re[i] = logf(d->gain[i < CM_BINS ? i : CM_N - i]);
         d->im[i] = 0.0f;

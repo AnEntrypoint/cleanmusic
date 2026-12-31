@@ -1,0 +1,141 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86_64, pluginval: pluginval_Linux.zip }
+          - { os: windows-latest, name: windows-x86_64, pluginval: pluginval_Windows.zip }
+          - { os: macos-14, name: macos-universal, pluginval: pluginval_macOS.zip }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libasound2-dev libpulse-dev xvfb
+      - name: Configure
+        run: |
+          extra=()
+          if [ "$RUNNER_OS" = macOS ]; then extra+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0); fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${extra[@]}"
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Core tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Command-line test
+        run: |
+          cli=$(find build -type f \( -name cleanmusic-cli -o -name cleanmusic-cli.exe \) | head -1)
+          python3 test/cli_smoke.py "$cli" || python test/cli_smoke.py "$cli"
+      - name: App test
+        run: |
+          app=$(find build -type f \( -name cleanmusic-app -o -name cleanmusic-app.exe -o -name CleanMusic \) | head -1)
+          "$app" --smoke
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$app" --screenshot app.ppm; test -s app.ppm; fi
+      - name: Validate VST3
+        run: |
+          curl -sSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/${{ matrix.pluginval }}"
+          unzip -q pluginval.zip -d pluginval
+          tool=$(find pluginval -type f \( -name pluginval -o -name pluginval.exe \) | head -1)
+          chmod +x "$tool"
+          run=()
+          if [ "$RUNNER_OS" = Linux ]; then run=(xvfb-run -a); fi
+          "${run[@]}" "$tool" --strictness-level 5 --validate-in-process --validate "$PWD/build/bin/cleanmusic.vst3"
+      - name: Package
+        run: |
+          out=dist/cleanmusic-${{ matrix.name }}
+          mkdir -p "$out"
+          cp -R build/bin/cleanmusic.lv2 build/bin/cleanmusic.vst3 build/bin/cleanmusic.clap "$out/"
+          cli=$(find build -type f \( -name cleanmusic-cli -o -name cleanmusic-cli.exe \) | head -1)
+          cp "$cli" "$out/"
+          case "$RUNNER_OS" in
+            macOS)
+              bundle=$(find build -type d -name CleanMusic.app | head -1)
+              cp -R "$bundle" "$out/"
+              codesign --force --deep --sign - "$out/CleanMusic.app"
+              cp mac/install.sh "$out/" ;;
+            Windows)
+              cp "$(find build -type f -name cleanmusic-app.exe | head -1)" "$out/"
+              cp windows/install.ps1 "$out/" ;;
+            Linux)
+              cp "$(find build -type f -name cleanmusic-app | head -1)" "$out/"
+              cp linux/install.sh "$out/" ;;
+          esac
+          cp LICENSE README.md "$out/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cd dist && 7z a cleanmusic-${{ matrix.name }}.zip cleanmusic-${{ matrix.name }}
+          else
+            cd dist && tar czf cleanmusic-${{ matrix.name }}.tar.gz cleanmusic-${{ matrix.name }}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleanmusic-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: app-screenshot
+          path: app.ppm
+
+  mac-driver:
+    runs-on: macos-14
+    steps:
+      - name: Build the CleanMusic virtual device from BlackHole
+        run: |
+          git clone --depth 1 --branch v0.6.1 https://github.com/ExistentialAudio/BlackHole.git
+          cd BlackHole
+          id=io.github.anentrypoint.CleanMusicDriver
+          xcodebuild -project BlackHole.xcodeproj -configuration Release -derivedDataPath out CODE_SIGN_IDENTITY=- ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 PRODUCT_BUNDLE_IDENTIFIER=$id GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2 kPlugIn_BundleID=\"'$id'\" kDriver_Name=\"CleanMusic\"'
+          mkdir -p ../dist/cleanmusic-macos-driver
+          cp -R out/Build/Products/Release/BlackHole.driver ../dist/cleanmusic-macos-driver/CleanMusic.driver
+          cp LICENSE ../dist/cleanmusic-macos-driver/LICENSE-GPL-3.0
+          printf 'Built unmodified from https://github.com/ExistentialAudio/BlackHole tag v0.6.1 (GPL-3.0) with the device renamed to CleanMusic.\n' > ../dist/cleanmusic-macos-driver/SOURCE.txt
+          codesign --force --deep --sign - ../dist/cleanmusic-macos-driver/CleanMusic.driver
+      - name: Install and check the device appears
+        run: |
+          sudo cp -R dist/cleanmusic-macos-driver/CleanMusic.driver /Library/Audio/Plug-Ins/HAL/
+          sudo chown -R root:wheel /Library/Audio/Plug-Ins/HAL/CleanMusic.driver
+          sudo killall -9 coreaudiod || true
+          sleep 10
+          system_profiler SPAudioDataType | tee audio.txt
+          grep -q CleanMusic audio.txt
+      - name: Package
+        run: |
+          cp mac/install-driver.sh dist/cleanmusic-macos-driver/
+          cd dist && tar czf cleanmusic-macos-driver.tar.gz cleanmusic-macos-driver
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleanmusic-macos-driver
+          path: dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, mac-driver]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: cleanmusic-*
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

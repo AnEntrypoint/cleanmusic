@@ -3,3 +3,4 @@ dist/
 deps/
 *.wav
 *.mp4
+*.log

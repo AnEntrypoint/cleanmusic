@@ -5,10 +5,14 @@
 
 START_NAMESPACE_DISTRHO
 
-enum { kBypass, kReduction, kStrength, kLearn, kMode, kGain, kLimiter, kParameterCount };
+enum { kBypass, kReduction, kStrength, kLearn, kGain, kLimiter, kParameterCount };
 
 static const uint32_t kChunk = 512;
-static const int kLookahead = 48;
+#ifdef CLEANMUSIC_STUDIO
+static const cm_mode kMode = CM_MODE_EXACT;
+#else
+static const cm_mode kMode = CM_MODE_ZERO;
+#endif
 
 class CleanMusicPlugin : public Plugin
 {
@@ -22,10 +26,10 @@ public:
         values[kReduction] = 18.0f;
         values[kStrength] = 1.0f;
         values[kLearn] = 0.0f;
-        values[kMode] = 0.0f;
         values[kGain] = 0.0f;
         values[kLimiter] = 0.0f;
         prepare(getSampleRate());
+        setLatency(static_cast<uint32_t>(cm_latency(denoiser)));
     }
 
     ~CleanMusicPlugin() override
@@ -35,12 +39,12 @@ public:
     }
 
 protected:
-    const char* getLabel() const override { return "cleanmusic"; }
+    const char* getLabel() const override { return kMode == CM_MODE_EXACT ? "cleanmusic_studio" : "cleanmusic"; }
     const char* getDescription() const override { return "Low-latency noise removal learned from a noise sample"; }
     const char* getMaker() const override { return "lanmower"; }
     const char* getLicense() const override { return "MIT"; }
     uint32_t getVersion() const override { return d_version(0, 1, 0); }
-    int64_t getUniqueId() const override { return d_cconst('C', 'l', 'M', 'u'); }
+    int64_t getUniqueId() const override { return d_cconst('C', 'l', 'M', kMode == CM_MODE_EXACT ? 's' : 'u'); }
 
     void initParameter(uint32_t index, Parameter& p) override
     {
@@ -60,16 +64,12 @@ protected:
             p.hints |= kParameterIsBoolean | kParameterIsInteger;
             set(p, "Learn noise", "learn", "", 0.0f, 0.0f, 1.0f);
             break;
-        case kMode:
-            p.hints |= kParameterIsBoolean | kParameterIsInteger;
-            set(p, "Studio quality (85 ms)", "studio", "", 0.0f, 0.0f, 1.0f);
-            break;
         case kGain:
             set(p, "Gain", "gain", "dB", 0.0f, 0.0f, 24.0f);
             break;
         case kLimiter:
             p.hints |= kParameterIsBoolean | kParameterIsInteger;
-            set(p, "Limiter (+1 ms)", "limiter", "", 0.0f, 0.0f, 1.0f);
+            set(p, "Limiter", "limiter", "", 0.0f, 0.0f, 1.0f);
             break;
         }
     }
@@ -145,7 +145,6 @@ private:
     cm_limiter* const limiter;
     float values[kParameterCount];
     bool learning = false;
-    uint32_t reported = 0xffffffffu;
 
     static void set(Parameter& p, const char* name, const char* symbol, const char* unit, float def, float min, float max)
     {
@@ -161,15 +160,14 @@ private:
 
     void prepare(double rate)
     {
-        cm_init(denoiser, static_cast<float>(rate), CM_MODE_ZERO);
-        cm_limiter_init(limiter, static_cast<float>(rate), kLookahead);
+        cm_init(denoiser, static_cast<float>(rate), kMode);
+        cm_limiter_init(limiter, static_cast<float>(rate), 0);
         learning = false;
         apply();
     }
 
     void apply()
     {
-        cm_set_mode(denoiser, values[kMode] > 0.5f ? CM_MODE_EXACT : CM_MODE_ZERO);
         const bool bypassed = values[kBypass] > 0.5f;
         cm_set_reduction(denoiser, bypassed ? 0.0f : values[kReduction]);
         cm_set_strength(denoiser, values[kStrength]);
@@ -180,12 +178,6 @@ private:
         if (!wanted && learning)
             cm_learn_stop(denoiser);
         learning = wanted;
-        const uint32_t latency = static_cast<uint32_t>(cm_latency(denoiser) + cm_limiter_latency(limiter));
-        if (latency != reported)
-        {
-            reported = latency;
-            setLatency(latency);
-        }
     }
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CleanMusicPlugin)

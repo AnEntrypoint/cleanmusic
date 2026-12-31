@@ -82,6 +82,16 @@ int main(void)
         peak = fmaxf(peak, fabsf(y[i]));
     check(peak <= 0.8401f, "limiter peak", peak);
     check(cm_limiter_latency(&limiter) == 53, "limiter latency samples", cm_limiter_latency(&limiter));
+    cm_limiter_init(&limiter, SR, 0);
+    cm_limiter_set(&limiter, 18.0f, 0.84f, 1);
+    for (int i = 0; i < LENGTH; i++)
+        y[i] = z[i] = x[i];
+    cm_limit(&limiter, y, z, LENGTH);
+    peak = 0.0f;
+    for (int i = 0; i < LENGTH; i++)
+        peak = fmaxf(peak, fabsf(y[i]));
+    check(peak <= 0.8401f, "zero-latency limiter peak", peak);
+    check(cm_limiter_latency(&limiter) == 0, "zero-latency limiter latency", cm_limiter_latency(&limiter));
     free(x);
     free(y);
     free(z);

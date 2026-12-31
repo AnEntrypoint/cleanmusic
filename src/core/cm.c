@@ -427,8 +427,8 @@ void cm_limiter_init(cm_limiter *l, float sample_rate, int lookahead)
         for (int t = 0; t < CM_PEAK_TAPS; t++)
             l->fir[p][t] = (float)(taps[t] / total);
     }
-    l->look = lookahead < 1 ? 1 : lookahead > CM_LOOK_MAX ? CM_LOOK_MAX : lookahead;
-    l->delay_length = l->look - 1 + CM_PEAK_TAPS / 2;
+    l->look = lookahead < 0 ? 0 : lookahead > CM_LOOK_MAX ? CM_LOOK_MAX : lookahead;
+    l->delay_length = l->look ? l->look - 1 + CM_PEAK_TAPS / 2 : 0;
     l->release = 1.0f - expf(-1000.0f / (100.0f * sample_rate));
     l->envelope = 1.0f;
     for (int i = 0; i < CM_LOOK_MAX; i++)
@@ -456,6 +456,17 @@ void cm_limit(cm_limiter *l, float *left, float *right, int length)
         for (int c = 0; c < 2; c++)
             for (int i = 0; i < length; i++)
                 channel[c][i] = fminf(fmaxf(channel[c][i] * l->gain, -1.0f), 1.0f);
+        return;
+    }
+    if (!l->look) {
+        for (int i = 0; i < length; i++) {
+            float x = left[i] * l->gain, y = right[i] * l->gain;
+            float peak = fmaxf(fabsf(x), fabsf(y));
+            float need = peak > l->ceiling ? l->ceiling / peak : 1.0f;
+            l->envelope = need < l->envelope ? need : l->envelope + l->release * (need - l->envelope);
+            left[i] = x * l->envelope;
+            right[i] = y * l->envelope;
+        }
         return;
     }
     for (int i = 0; i < length; i++) {

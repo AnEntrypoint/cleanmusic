@@ -3,10 +3,18 @@
 
 #define DISTRHO_PLUGIN_BRAND "lanmower"
 #define DISTRHO_PLUGIN_BRAND_ID Lnmw
+
+#ifdef CLEANMUSIC_STUDIO
+#define DISTRHO_PLUGIN_UNIQUE_ID ClMs
+#define DISTRHO_PLUGIN_NAME "CleanMusic Studio"
+#define DISTRHO_PLUGIN_URI "https://github.com/AnEntrypoint/cleanmusic#studio"
+#define DISTRHO_PLUGIN_CLAP_ID "io.github.anentrypoint.cleanmusic.studio"
+#else
 #define DISTRHO_PLUGIN_UNIQUE_ID ClMu
 #define DISTRHO_PLUGIN_NAME "CleanMusic"
 #define DISTRHO_PLUGIN_URI "https://github.com/AnEntrypoint/cleanmusic"
 #define DISTRHO_PLUGIN_CLAP_ID "io.github.anentrypoint.cleanmusic"
+#endif
 
 #define DISTRHO_PLUGIN_NUM_INPUTS 2
 #define DISTRHO_PLUGIN_NUM_OUTPUTS 2

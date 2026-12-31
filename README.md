@@ -9,7 +9,7 @@ Removes steady background noise from a microphone or instrument, live. You recor
 | Zero latency (default) | 0 samples | monitoring, playing, calls |
 | Studio | 4096 samples (85 ms at 48 kHz) | streaming with delayed video, offline work |
 
-The optional limiter adds about 1 ms. Your audio device buffers add their own delay on top.
+In the app the two modes are a checkbox and the optional limiter adds about 1 ms. As plugins they are two entries, **CleanMusic** (0 latency) and **CleanMusic Studio** (4096 samples), so the latency never changes while a host is running. The plugin limiter adds no delay. Your audio device buffers add their own delay on top.
 
 ## What is in a release
 

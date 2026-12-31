@@ -53,7 +53,9 @@ jobs:
           chmod +x "$tool"
           run=()
           if [ "$RUNNER_OS" = Linux ]; then run=(xvfb-run -a); fi
-          "${run[@]}" "$tool" --strictness-level 5 --validate-in-process --validate "$PWD/build/bin/cleanmusic.vst3"
+          for name in cleanmusic cleanmusic_studio; do
+            "${run[@]}" "$tool" --strictness-level 5 --validate-in-process --validate "$PWD/build/bin/$name.vst3"
+          done
       - name: Validate CLAP
         run: |
           case "$RUNNER_OS" in
@@ -67,20 +69,25 @@ jobs:
           find clapv -type f -name '*.tar.gz' -exec tar xzf {} -C clapv \;
           tool=$(find clapv -type f \( -name clap-validator -o -name clap-validator.exe \) | head -1)
           chmod +x "$tool"
-          "$tool" validate "$PWD/build/bin/cleanmusic.clap"
+          for name in cleanmusic cleanmusic_studio; do
+            "$tool" validate "$PWD/build/bin/$name.clap"
+          done
       - name: Run the LV2 plugin
         if: runner.os == 'Linux'
         run: |
           export LV2_PATH="$PWD/build/bin"
-          lv2info https://github.com/AnEntrypoint/cleanmusic
           python3 -c 'import wave; w = wave.open("lv2in.wav", "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(192000))'
-          lv2apply -i lv2in.wav -o lv2out.wav https://github.com/AnEntrypoint/cleanmusic
-          test -s lv2out.wav
+          for uri in https://github.com/AnEntrypoint/cleanmusic 'https://github.com/AnEntrypoint/cleanmusic#studio'; do
+            lv2info "$uri"
+            rm -f lv2out.wav
+            lv2apply -i lv2in.wav -o lv2out.wav "$uri"
+            test -s lv2out.wav
+          done
       - name: Package
         run: |
           out=dist/cleanmusic-${{ matrix.name }}
           mkdir -p "$out"
-          cp -R build/bin/cleanmusic.lv2 build/bin/cleanmusic.vst3 build/bin/cleanmusic.clap "$out/"
+          cp -R build/bin/cleanmusic*.lv2 build/bin/cleanmusic*.vst3 build/bin/cleanmusic*.clap "$out/"
           cli=$(find build -type f \( -name cleanmusic-cli -o -name cleanmusic-cli.exe \) | head -1)
           cp "$cli" "$out/"
           case "$RUNNER_OS" in
